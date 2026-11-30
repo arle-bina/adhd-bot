@@ -1,12 +1,4 @@
-// Keir answer feedback. Keir's newest answer in a channel carries a row of
-// buttons: Great, Helpful, Not helpful, Report a problem. Clicks reach only this
-// bot, so this side answers the clicker privately and then sends the ops box the
-// interaction token. The ops box reads that private answer back from Discord to
-// learn who voted, on which message, and how. Nothing in the poke is trusted.
-//
-// The first line of the private answer is a contract with the ops box
-// (apps/agent/lib/operator/feedback.js in lakeside-ops). Keep the wording.
-
+// The ops service verifies the rating from Discord's private interaction reply.
 import {
   ActionRowBuilder,
   ModalBuilder,
@@ -35,14 +27,17 @@ export function parseFeedbackButton(customId: string): FeedbackVote | null {
   return m ? (m[1] as FeedbackVote) : null;
 }
 
-/** The private confirmation the ops box parses. */
 export function feedbackConfirmation(vote: FeedbackVote, reason = ""): string {
-  const head = `Thanks, feedback recorded: ${LABEL[vote]}`;
+  return feedbackMessage("Thanks, feedback recorded", vote, reason);
+}
+
+function feedbackMessage(prefix: string, vote: FeedbackVote, reason: string): string {
+  const head = `${prefix}: ${LABEL[vote]}`;
   const clean = reason.replace(/\s+/g, " ").trim().slice(0, 1500);
   return clean ? `${head}\nReason: ${clean}` : head;
 }
 
-async function sendToOps(token: string): Promise<void> {
+async function sendToOps(token: string): Promise<boolean> {
   try {
     const response = await fetch(`${summonApiBase()}/feedback`, {
       method: "POST",
@@ -50,10 +45,24 @@ async function sendToOps(token: string): Promise<void> {
       body: JSON.stringify({ token }),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) console.error(`[keir-feedback] ops box answered ${response.status}`);
-  } catch (err) {
-    console.error("[keir-feedback] could not reach the ops box:", err);
+    if (response.ok && (await response.json())?.ok === true) return true;
+    console.error(`[keir-feedback] ops could not confirm the vote (HTTP ${response.status})`);
+  } catch {
+    console.error("[keir-feedback] could not confirm the vote with ops");
   }
+  return false;
+}
+
+async function submitFeedback(
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+  vote: FeedbackVote,
+  reason = "",
+): Promise<void> {
+  await interaction.reply({ content: feedbackMessage("Saving feedback", vote, reason), ephemeral: true });
+  const saved = await sendToOps(interaction.token);
+  await interaction.editReply(saved
+    ? feedbackConfirmation(vote, reason)
+    : "I couldn't confirm your rating was saved. Please try again.");
 }
 
 export async function handleFeedbackButton(interaction: ButtonInteraction): Promise<void> {
@@ -78,8 +87,7 @@ export async function handleFeedbackButton(interaction: ButtonInteraction): Prom
     await interaction.showModal(modal);
     return;
   }
-  await interaction.reply({ content: feedbackConfirmation(vote), ephemeral: true });
-  await sendToOps(interaction.token);
+  await submitFeedback(interaction, vote);
 }
 
 export async function handleFeedbackModal(interaction: ModalSubmitInteraction): Promise<void> {
@@ -87,6 +95,5 @@ export async function handleFeedbackModal(interaction: ModalSubmitInteraction): 
   if (!m || !interaction.isFromMessage()) return;
   const vote = m[1] as FeedbackVote;
   const reason = interaction.fields.getTextInputValue("reason") || "";
-  await interaction.reply({ content: feedbackConfirmation(vote, reason), ephemeral: true });
-  await sendToOps(interaction.token);
+  await submitFeedback(interaction, vote, reason);
 }
