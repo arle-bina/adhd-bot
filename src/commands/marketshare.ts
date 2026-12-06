@@ -107,12 +107,12 @@ export function formatShareDelta(
 ): { text: string; color: string } | undefined {
   if (change == null || !Number.isFinite(change)) return undefined;
   if (Math.abs(change) < 0.005) {
-    return { text: "0.00%", color: INK.muted };
+    return { text: "0.00pp", color: INK.muted };
   }
   if (change > 0) {
-    return { text: `+${change.toFixed(2)}%`, color: STATUS.good };
+    return { text: `+${change.toFixed(2)}pp`, color: STATUS.good };
   }
-  return { text: `${change.toFixed(2)}%`, color: STATUS.critical };
+  return { text: `${change.toFixed(2)}pp`, color: STATUS.critical };
 }
 
 export function hasTrendHistory(result: MarketShareResponse): boolean {
@@ -152,8 +152,8 @@ export function buildTrendChart(
     title: `${result.sectorLabel} — ${scopeLabel}`,
     subtitle:
       result.totalPages > 1
-        ? `Market share trend (% change vs prior turn) · page ${result.page} of ${result.totalPages}`
-        : "Market share trend (% change vs prior turn)",
+        ? `Market share trend (pp change vs prior turn) · page ${result.page} of ${result.totalPages}`
+        : "Market share trend (pp change vs prior turn)",
     footerLeft: footerParts.join(" · "),
     labels,
     series,

@@ -77,9 +77,9 @@ function sampleResponse(): MarketShareResponse {
 
 describe("marketshare delta formatting & line graph UI", () => {
   it("formats positive deltas in green, negative in red, and zero in muted", () => {
-    expect(formatShareDelta(2.35)).toEqual({ text: "+2.35%", color: STATUS.good });
-    expect(formatShareDelta(-1.4)).toEqual({ text: "-1.40%", color: STATUS.critical });
-    expect(formatShareDelta(0)).toEqual({ text: "0.00%", color: INK.muted });
+    expect(formatShareDelta(2.35)).toEqual({ text: "+2.35pp", color: STATUS.good });
+    expect(formatShareDelta(-1.4)).toEqual({ text: "-1.40pp", color: STATUS.critical });
+    expect(formatShareDelta(0)).toEqual({ text: "0.00pp", color: INK.muted });
     expect(formatShareDelta(null)).toBeUndefined();
     expect(formatShareDelta(undefined)).toBeUndefined();
   });
