@@ -92,6 +92,8 @@ export type {
   SectorsResponse,
   StockListing,
   MarketShareCompany,
+  MarketShareHistorySeries,
+  MarketShareHistory,
   MarketShareResponse,
   StockChartMarketPoint,
   StockChartCorpPoint,

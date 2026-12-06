@@ -25,6 +25,10 @@ export interface BarRow {
   secondary?: string;
   /** Optional short muted tag after the name, e.g. "NatCorp". */
   tag?: string;
+  /** Optional signed delta badge shown next to the name, e.g. "+2.35%". */
+  delta?: string;
+  /** Colour for the delta badge (green for up, red for down). */
+  deltaColor?: string;
 }
 
 export interface BarChartOptions extends Omit<CardSpec, "height"> {
@@ -104,23 +108,32 @@ function drawRows(
     ctx.textAlign = "left";
     ctx.fillText(String(startRank + i), inner.x, textBaseline);
 
-    // Label (+ optional muted tag)
+    // Label (+ optional delta badge and muted tag)
+    let reservedW = 0;
+    if (row.delta) {
+      ctx.font = font(500, TYPE.footer, "mono");
+      reservedW += ctx.measureText(row.delta).width + 6;
+    }
+    if (row.tag) {
+      ctx.font = font(400, TYPE.footer);
+      reservedW += ctx.measureText(row.tag).width + 7;
+    }
+    const nameW = Math.max(24, labelW - reservedW);
     ctx.font = font(500, TYPE.label);
     ctx.fillStyle = INK.primary;
-    let nameW = labelW;
-    if (row.tag) {
-      ctx.font = font(400, TYPE.footer);
-      const tagW = ctx.measureText(row.tag).width + 7;
-      nameW = Math.max(24, labelW - tagW);
-    }
-    ctx.font = font(500, TYPE.label);
     const name = ellipsize(ctx, row.label, nameW);
     ctx.fillText(name, labelX, textBaseline);
+    let cursorX = labelX + ctx.measureText(name).width;
+    if (row.delta) {
+      ctx.font = font(500, TYPE.footer, "mono");
+      ctx.fillStyle = row.deltaColor ?? INK.muted;
+      ctx.fillText(row.delta, cursorX + 6, textBaseline);
+      cursorX += 6 + ctx.measureText(row.delta).width;
+    }
     if (row.tag) {
-      const nw = ctx.measureText(name).width;
       ctx.font = font(400, TYPE.footer);
       ctx.fillStyle = INK.muted;
-      ctx.fillText(row.tag, labelX + nw + 7, textBaseline);
+      ctx.fillText(row.tag, cursorX + 7, textBaseline);
     }
 
     // Track — recessive, shows each bar against the full scale
