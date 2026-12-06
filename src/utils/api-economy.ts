@@ -353,7 +353,22 @@ export interface MarketShareCompany {
   /** Anchor-currency revenue (₳/USD) for cross-corp comparisons. */
   revenueAnchor: number;
   marketSharePercent: number;
+  /** Turn-over-turn market share change in percentage points (+ up, - down). */
+  marketShareChange?: number | null;
   isNatcorp: boolean;
+}
+
+export interface MarketShareHistorySeries {
+  corporationId: string;
+  corporationName: string;
+  brandColor: string | null;
+  values: number[];
+  changePercent: number | null;
+}
+
+export interface MarketShareHistory {
+  turns: number[];
+  series: MarketShareHistorySeries[];
 }
 
 export interface MarketShareResponse {
@@ -374,6 +389,8 @@ export interface MarketShareResponse {
   totalItems: number;
   pageSize: 15;
   companies: MarketShareCompany[];
+  /** Turn-over-turn market share history for the line graph UI. */
+  history?: MarketShareHistory;
   /** Home currency of the Discord user's linked game account, if found. */
   suggestedCurrencyCode: string | null;
 }

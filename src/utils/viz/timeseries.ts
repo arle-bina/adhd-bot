@@ -22,6 +22,10 @@ export interface TimeSeries {
   values: number[];
   /** Explicit colour. Defaults to the fixed categorical slot for its index. */
   color?: string;
+  /** Optional signed delta badge shown next to the series name (e.g. "+2.35%"). */
+  delta?: string;
+  /** Colour for the delta badge (e.g. STATUS.good green or STATUS.critical red). */
+  deltaColor?: string;
 }
 
 export interface TimeSeriesOptions extends CardSpec {
@@ -91,7 +95,8 @@ function drawSeries(ctx: CanvasRenderingContext2D, plot: Rect, o: TimeSeriesOpti
   const scale = niceScale(lo, hi, 5);
 
   // ── Geometry ──────────────────────────────────────────────────────────────
-  const legendH = multi ? LEGEND_H : 0;
+  const legendRows = multi ? measureLegendRows(ctx, plot, series) : 0;
+  const legendH = legendRows > 0 ? legendRows * LEGEND_H : 0;
   ctx.font = font(400, TYPE.axis, "mono");
   const yLabels: string[] = [];
   for (let v = scale.min; v <= scale.max + scale.step / 2; v += scale.step) {
@@ -200,29 +205,65 @@ function drawSeries(ctx: CanvasRenderingContext2D, plot: Rect, o: TimeSeriesOpti
   if (multi) drawInlineLegend(ctx, plot, series, colors);
 }
 
-/** Compact legend across the top of the plot. Always present for >= 2 series. */
+function legendItemWidth(ctx: CanvasRenderingContext2D, s: TimeSeries): number {
+  ctx.font = font(500, TYPE.footer);
+  let w = 12 + ctx.measureText(s.name).width;
+  if (s.delta) {
+    ctx.font = font(500, TYPE.footer, "mono");
+    w += 5 + ctx.measureText(s.delta).width;
+  }
+  return w + 14;
+}
+
+function measureLegendRows(ctx: CanvasRenderingContext2D, plot: Rect, series: TimeSeries[]): number {
+  const maxX = plot.x + plot.w - PAD;
+  let x = plot.x + PAD;
+  let rows = 1;
+  for (const s of series) {
+    const w = legendItemWidth(ctx, s);
+    if (x > plot.x + PAD && x + w > maxX) {
+      rows++;
+      x = plot.x + PAD;
+    }
+    x += w;
+  }
+  return rows;
+}
+
+/** Compact multi-row legend across the top of the plot. Always present for >= 2 series. */
 function drawInlineLegend(
   ctx: CanvasRenderingContext2D,
   plot: Rect,
   series: TimeSeries[],
   colors: string[],
 ): void {
-  const y = plot.y + PAD + 8;
+  let y = plot.y + PAD + 8;
   let x = plot.x + PAD;
   const maxX = plot.x + plot.w - PAD;
 
-  ctx.font = font(500, TYPE.footer);
   for (let i = 0; i < series.length; i++) {
-    const label = series[i].name;
-    const w = ctx.measureText(label).width + 10 + 14;
-    if (x + w > maxX) break;
+    const s = series[i];
+    const w = legendItemWidth(ctx, s);
+    if (x > plot.x + PAD && x + w > maxX) {
+      y += LEGEND_H;
+      x = plot.x + PAD;
+    }
 
     ctx.fillStyle = colors[i];
     roundRect(ctx, x, y - 6.5, 8, 8, 2);
     ctx.fill();
 
+    ctx.font = font(500, TYPE.footer);
     ctx.fillStyle = INK.secondary;
-    ctx.fillText(label, x + 12, y);
+    ctx.fillText(s.name, x + 12, y);
+
+    if (s.delta) {
+      const nameW = ctx.measureText(s.name).width;
+      ctx.font = font(500, TYPE.footer, "mono");
+      ctx.fillStyle = s.deltaColor ?? INK.muted;
+      ctx.fillText(s.delta, x + 12 + nameW + 5, y);
+    }
+
     x += w;
   }
 }

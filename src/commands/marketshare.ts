@@ -12,7 +12,7 @@ import {
 import { getMarketShare, getAutocomplete, SectorType, MarketShareResponse } from "../utils/api.js";
 import { SECTOR_CHOICES, normalizeSectorType } from "../utils/sectorChoices.js";
 import { hexToInt, replyWithError, normalizeGameUrl } from "../utils/helpers.js";
-import { renderBarChart, brandColor, OTHERS, UNOWNED, compactMoney, type BarRow } from "../utils/viz/index.js";
+import { renderBarChart, renderTimeSeries, brandColor, OTHERS, UNOWNED, INK, STATUS, compactMoney, type BarRow, type TimeSeries } from "../utils/viz/index.js";
 import { chartAttachment } from "../utils/viz/attach.js";
 import { linkList, subtext, meta } from "../utils/embeds.js";
 import { respondCountryAutocomplete, validateCountry } from "../utils/countryChoices.js";
@@ -100,7 +100,69 @@ function buildScopeLabel(result: MarketShareResponse): string {
  * `options.plugins.legend` is a Chart.js v4 path that QuickChart's default v2
  * renderer ignores, so the legend rendered anyway and swallowed the canvas.
  */
-function buildChart(
+export type MarketShareViewMode = "trend" | "rankings";
+
+export function formatShareDelta(
+  change: number | null | undefined,
+): { text: string; color: string } | undefined {
+  if (change == null || !Number.isFinite(change)) return undefined;
+  if (Math.abs(change) < 0.005) {
+    return { text: "0.00%", color: INK.muted };
+  }
+  if (change > 0) {
+    return { text: `+${change.toFixed(2)}%`, color: STATUS.good };
+  }
+  return { text: `${change.toFixed(2)}%`, color: STATUS.critical };
+}
+
+export function hasTrendHistory(result: MarketShareResponse): boolean {
+  return Boolean(
+    result.history &&
+      result.history.turns.length >= 2 &&
+      result.history.series.length > 0,
+  );
+}
+
+export function buildTrendChart(
+  result: MarketShareResponse,
+  targetCurrency: string,
+  rates: Record<string, number>,
+): Buffer {
+  const history = result.history;
+  const scopeLabel = buildScopeLabel(result);
+  const footerParts = [`Values ${targetCurrency}`];
+  if (result.totalMarket > 0) {
+    const tam = convertAnchorToCurrency(result.totalMarket, targetCurrency, rates);
+    footerParts.unshift(`TAM ${compactMoney(tam, symbolFor(targetCurrency))}`);
+  }
+
+  const labels = (history?.turns ?? []).map((t) => `T${t}`);
+  const series: TimeSeries[] = (history?.series ?? []).map((entry, i) => {
+    const delta = formatShareDelta(entry.changePercent);
+    return {
+      name: entry.corporationName,
+      values: entry.values,
+      color: brandColor(entry.brandColor, i),
+      delta: delta?.text,
+      deltaColor: delta?.color,
+    };
+  });
+
+  return renderTimeSeries({
+    title: `${result.sectorLabel} — ${scopeLabel}`,
+    subtitle:
+      result.totalPages > 1
+        ? `Market share trend (% change vs prior turn) · page ${result.page} of ${result.totalPages}`
+        : "Market share trend (% change vs prior turn)",
+    footerLeft: footerParts.join(" · "),
+    labels,
+    series,
+    valueFormat: "percent",
+    emptyMessage: "Not enough turn history to chart market share trends yet.",
+  });
+}
+
+export function buildChart(
   result: MarketShareResponse,
   showUnowned: boolean,
   targetCurrency: string,
@@ -109,12 +171,15 @@ function buildChart(
   const rows: BarRow[] = result.companies.map((c, i) => {
     const sourceCurrency = c.liquidCurrencyCode || currencyFor(c.countryId);
     const revenue = convertCurrency(c.revenue, sourceCurrency, targetCurrency, rates);
+    const delta = formatShareDelta(c.marketShareChange);
     return {
       label: c.corporationName,
       value: c.marketSharePercent,
       color: brandColor(c.brandColor, i),
       primary: `${c.marketSharePercent.toFixed(2)}%`,
       secondary: compactMoney(revenue, symbolFor(targetCurrency)),
+      delta: delta?.text,
+      deltaColor: delta?.color,
       tag: c.isNatcorp ? "NatCorp" : undefined,
     };
   });
@@ -155,7 +220,7 @@ interface MarketShareReply {
   files: AttachmentBuilder[];
 }
 
-function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
+function buildReply(result: MarketShareResponse, showUnowned: boolean, viewMode: MarketShareViewMode, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
   const scopeLabel = buildScopeLabel(result);
   const title = `${result.sectorLabel} — ${scopeLabel}`;
 
@@ -185,7 +250,7 @@ function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCur
           c.corporationSequentialId != null
             ? normalizeGameUrl(`/corporation/${c.corporationSequentialId}`)
             : null,
-        note: c.isNatcorp ? "NatCorp" : undefined,
+        note: [formatShareDelta(c.marketShareChange)?.text, c.isNatcorp ? "NatCorp" : undefined].filter(Boolean).join(" · ") || undefined,
       })),
     );
 
@@ -227,16 +292,21 @@ function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCur
 
   // The chart is the scannable view; the description above stays as the text
   // equivalent, which is what a screen reader and a narrow mobile client get.
+  const effectiveView: MarketShareViewMode = viewMode === "trend" && hasTrendHistory(result) ? "trend" : "rankings";
+  const chartBuf =
+    effectiveView === "trend"
+      ? buildTrendChart(result, targetCurrency, rates)
+      : buildChart(result, showUnowned, targetCurrency, rates);
   const chart = chartAttachment(
-    buildChart(result, showUnowned, targetCurrency, rates),
+    chartBuf,
     "marketshare",
-    `${result.page}${showUnowned ? "u" : ""}`,
+    `${result.page}${effectiveView === "trend" ? "t" : "r"}${showUnowned ? "u" : ""}`,
   );
   embed.setImage(chart.url);
   return { embeds: [embed], files: [chart.file] };
 }
 
-function buildNavRow(page: number, totalPages: number, showUnowned: boolean): ActionRowBuilder<ButtonBuilder> {
+function buildNavRow(page: number, totalPages: number, showUnowned: boolean, viewMode: MarketShareViewMode, canShowTrend: boolean): ActionRowBuilder<ButtonBuilder> {
   const buttons: ButtonBuilder[] = [];
 
   if (totalPages > 1) {
@@ -251,6 +321,15 @@ function buildNavRow(page: number, totalPages: number, showUnowned: boolean): Ac
         .setLabel("Next ▶")
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page >= totalPages),
+    );
+  }
+
+  if (canShowTrend) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId("marketshare_view")
+        .setLabel(viewMode === "trend" ? "Rankings Bar" : "Trend Graph")
+        .setStyle(ButtonStyle.Primary),
     );
   }
 
@@ -302,16 +381,18 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
     const rates = await fetchForexRates();
 
+    let viewMode: MarketShareViewMode = hasTrendHistory(result) ? "trend" : "rankings";
+
     if (result.companies.length === 0 && result.totalPages <= 1) {
-      await interaction.editReply(buildReply(result, showUnowned, targetCurrency, rates));
+      await interaction.editReply(buildReply(result, showUnowned, viewMode, targetCurrency, rates));
       return;
     }
 
     const totalPages = result.totalPages;
 
     const message = await interaction.editReply({
-      ...buildReply(result, showUnowned, targetCurrency, rates),
-      components: [buildNavRow(page, totalPages, showUnowned)],
+      ...buildReply(result, showUnowned, viewMode, targetCurrency, rates),
+      components: [buildNavRow(page, totalPages, showUnowned, viewMode, hasTrendHistory(result))],
     });
 
     const collector = message.createMessageComponentCollector({
@@ -335,6 +416,8 @@ export async function execute(interaction: ChatInputCommandInteraction) {
       } else if (btn.customId === "marketshare_next") {
         page = Math.min(totalPages, page + 1);
         needsFetch = true;
+      } else if (btn.customId === "marketshare_view") {
+        viewMode = viewMode === "trend" ? "rankings" : "trend";
       } else if (btn.customId === "marketshare_unowned") {
         showUnowned = !showUnowned;
       }
@@ -344,8 +427,8 @@ export async function execute(interaction: ChatInputCommandInteraction) {
           result = await getMarketShare({ type, country, state, page });
         }
         await btn.editReply({
-          ...buildReply(result, showUnowned, targetCurrency, rates),
-          components: [buildNavRow(page, totalPages, showUnowned)],
+          ...buildReply(result, showUnowned, viewMode, targetCurrency, rates),
+          components: [buildNavRow(page, totalPages, showUnowned, viewMode, hasTrendHistory(result))],
         });
       } catch (error) {
         await replyWithError(interaction, "marketshare", error);
