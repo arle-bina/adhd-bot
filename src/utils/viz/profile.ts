@@ -51,6 +51,10 @@ export interface EntityCardOptions {
   avatarUrl?: string | null;
   /** Already-decoded avatar. Skips the fetch — used by tests and previews. */
   avatarImage?: Image | null;
+  /** Equipped profile border key from the game (supporter or seasonal). */
+  borderKey?: string | null;
+  /** Custom supporter highlight tint hex color for tintable borders. */
+  tintColor?: string | null;
   /** Small muted line under the party chip, e.g. an active election. */
   banner?: string | null;
   /** Standing badges — supporter tier, moderator, admin. Drawn beside the chip. */
@@ -119,7 +123,17 @@ export function renderEntityCardSync(o: EntityCardOptions): Buffer {
   // ── Identity ──────────────────────────────────────────────────────────────
   const ax = PAD + 8 + AVATAR_R;
   const ay = y + AVATAR_R;
-  drawAvatar(ctx, o.avatarImage ?? null, ax, ay, AVATAR_R, o.name, accent);
+  drawAvatar(
+    ctx,
+    o.avatarImage ?? null,
+    ax,
+    ay,
+    AVATAR_R,
+    o.name,
+    accent,
+    o.borderKey,
+    o.tintColor,
+  );
 
   const tx = ax + AVATAR_R + 20;
   const tMax = W - tx - PAD - GEO.markSize - 12;
