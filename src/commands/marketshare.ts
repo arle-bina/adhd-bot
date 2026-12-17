@@ -12,7 +12,7 @@ import {
 import { getMarketShare, getAutocomplete, SectorType, MarketShareResponse } from "../utils/api.js";
 import { SECTOR_CHOICES, normalizeSectorType } from "../utils/sectorChoices.js";
 import { hexToInt, replyWithError, normalizeGameUrl } from "../utils/helpers.js";
-import { renderBarChart, brandColor, OTHERS, UNOWNED, compactMoney, type BarRow } from "../utils/viz/index.js";
+import { renderBarChart, brandColor, OTHERS, compactMoney, type BarRow } from "../utils/viz/index.js";
 import { chartAttachment } from "../utils/viz/attach.js";
 import { linkList, subtext, meta } from "../utils/embeds.js";
 import { respondCountryAutocomplete, validateCountry } from "../utils/countryChoices.js";
@@ -65,7 +65,7 @@ export const data = new SlashCommandBuilder()
   .addStringOption((option) =>
     option
       .setName("currency")
-      .setDescription("Display currency (default: auto by country)")
+      .setDescription("Display currency (default: your account currency)")
       .setRequired(false)
       .addChoices(...CURRENCY_CHOICES)
   );
@@ -102,7 +102,6 @@ function buildScopeLabel(result: MarketShareResponse): string {
  */
 function buildChart(
   result: MarketShareResponse,
-  showUnowned: boolean,
   targetCurrency: string,
   rates: Record<string, number>,
 ): Buffer {
@@ -125,10 +124,6 @@ function buildChart(
   const othersPct = Math.max(0, totalOwnedPct - pageOwnedPct);
   if (othersPct > 0.01) {
     rows.push({ label: "Others", value: othersPct, color: OTHERS, primary: `${othersPct.toFixed(2)}%` });
-  }
-
-  if (showUnowned && result.unownedPercent > 0.01) {
-    rows.push({ label: "Unowned", value: result.unownedPercent, color: UNOWNED, primary: `${result.unownedPercent.toFixed(2)}%` });
   }
 
   const scopeLabel = buildScopeLabel(result);
@@ -155,7 +150,7 @@ interface MarketShareReply {
   files: AttachmentBuilder[];
 }
 
-function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
+function buildReply(result: MarketShareResponse, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
   const scopeLabel = buildScopeLabel(result);
   const title = `${result.sectorLabel} — ${scopeLabel}`;
 
@@ -207,14 +202,8 @@ function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCur
   if (result.totalPages > 1) {
     footerParts.push(`Page ${result.page}/${result.totalPages}`);
   }
-  // totalMarket and totalOwnedRevenue are now in anchor currency (₳=USD) from the API.
+  // totalMarket is in anchor currency (₳=USD) from the API.
   // Convert to the user's chosen display currency.
-  if (result.unownedRevenue != null && result.unownedRevenue > 0) {
-    const converted = convertAnchorToCurrency(result.unownedRevenue, targetCurrency, rates);
-    footerParts.push(`Unowned: ${formatCurrency(converted, targetCurrency)} (${result.unownedPercent.toFixed(2)}%)`);
-  } else {
-    footerParts.push(`Unowned: ${result.unownedPercent.toFixed(2)}%`);
-  }
   if (result.totalMarket > 0) {
     const converted = convertAnchorToCurrency(result.totalMarket, targetCurrency, rates);
     footerParts.push(`TAM: ${formatCurrency(converted, targetCurrency)}`);
@@ -228,38 +217,28 @@ function buildReply(result: MarketShareResponse, showUnowned: boolean, targetCur
   // The chart is the scannable view; the description above stays as the text
   // equivalent, which is what a screen reader and a narrow mobile client get.
   const chart = chartAttachment(
-    buildChart(result, showUnowned, targetCurrency, rates),
+    buildChart(result, targetCurrency, rates),
     "marketshare",
-    `${result.page}${showUnowned ? "u" : ""}`,
+    `${result.page}`,
   );
   embed.setImage(chart.url);
   return { embeds: [embed], files: [chart.file] };
 }
 
-function buildNavRow(page: number, totalPages: number, showUnowned: boolean): ActionRowBuilder<ButtonBuilder> {
-  const buttons: ButtonBuilder[] = [];
-
-  if (totalPages > 1) {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId("marketshare_prev")
-        .setLabel("◀ Prev")
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(page <= 1),
-      new ButtonBuilder()
-        .setCustomId("marketshare_next")
-        .setLabel("Next ▶")
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(page >= totalPages),
-    );
-  }
-
-  buttons.push(
+function buildNavRow(page: number, totalPages: number): ActionRowBuilder<ButtonBuilder> | null {
+  if (totalPages <= 1) return null;
+  const buttons: ButtonBuilder[] = [
     new ButtonBuilder()
-      .setCustomId("marketshare_unowned")
-      .setLabel(showUnowned ? "Hide Unowned" : "Show Unowned")
-      .setStyle(showUnowned ? ButtonStyle.Primary : ButtonStyle.Secondary),
-  );
+      .setCustomId("marketshare_prev")
+      .setLabel("◀ Prev")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(page <= 1),
+    new ButtonBuilder()
+      .setCustomId("marketshare_next")
+      .setLabel("Next ▶")
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(page >= totalPages),
+  ];
 
   return new ActionRowBuilder<ButtonBuilder>().addComponents(buttons);
 }
@@ -269,7 +248,6 @@ export async function execute(interaction: ChatInputCommandInteraction) {
   const country = interaction.options.getString("country") ?? undefined;
   const state = interaction.options.getString("state") ?? undefined;
   let page = interaction.options.getInteger("page") ?? 1;
-  let showUnowned = false;
   const explicitCurrency = interaction.options.getString("currency");
 
   await interaction.deferReply();
@@ -289,7 +267,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
   try {
     let result = await getMarketShare({ type, country, state, page, discordId: interaction.user.id });
 
-    // Priority: explicit user choice > linked account home currency > country scope > USD
+    // Priority: explicit user choice > linked account currency > country scope > USD
     const targetCurrency =
       explicitCurrency ||
       result.suggestedCurrencyCode ||
@@ -303,15 +281,16 @@ export async function execute(interaction: ChatInputCommandInteraction) {
     const rates = await fetchForexRates();
 
     if (result.companies.length === 0 && result.totalPages <= 1) {
-      await interaction.editReply(buildReply(result, showUnowned, targetCurrency, rates));
+      await interaction.editReply(buildReply(result, targetCurrency, rates));
       return;
     }
 
     const totalPages = result.totalPages;
+    const navRow = buildNavRow(page, totalPages);
 
     const message = await interaction.editReply({
-      ...buildReply(result, showUnowned, targetCurrency, rates),
-      components: [buildNavRow(page, totalPages, showUnowned)],
+      ...buildReply(result, targetCurrency, rates),
+      components: navRow ? [navRow] : [],
     });
 
     const collector = message.createMessageComponentCollector({
@@ -335,17 +314,16 @@ export async function execute(interaction: ChatInputCommandInteraction) {
       } else if (btn.customId === "marketshare_next") {
         page = Math.min(totalPages, page + 1);
         needsFetch = true;
-      } else if (btn.customId === "marketshare_unowned") {
-        showUnowned = !showUnowned;
       }
 
       try {
         if (needsFetch) {
           result = await getMarketShare({ type, country, state, page });
         }
+        const nextRow = buildNavRow(page, totalPages);
         await btn.editReply({
-          ...buildReply(result, showUnowned, targetCurrency, rates),
-          components: [buildNavRow(page, totalPages, showUnowned)],
+          ...buildReply(result, targetCurrency, rates),
+          components: nextRow ? [nextRow] : [],
         });
       } catch (error) {
         await replyWithError(interaction, "marketshare", error);

@@ -374,7 +374,7 @@ export interface MarketShareResponse {
   totalItems: number;
   pageSize: 15;
   companies: MarketShareCompany[];
-  /** Home currency of the Discord user's linked game account, if found. */
+  /** Display currency of the Discord user's linked active character, if found. */
   suggestedCurrencyCode: string | null;
 }
 
