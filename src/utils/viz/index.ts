@@ -58,6 +58,7 @@ export {
 } from "./chamber.js";
 export { warmBrandAssets, brandMark, drawBrandMark } from "./brand.js";
 export { loadAvatar, initialsFor, drawAvatar } from "./avatar.js";
+export { drawAvatarBorder } from "./avatarBorder.js";
 export {
   renderTimeSeries,
   type TimeSeries,

@@ -30,6 +30,8 @@ export interface CharacterResult {
   donorBaseLevel: number | null;
   policies: { economic: number; social: number } | null;
   avatarUrl: string | null;
+  borderKey?: string | null;
+  tintColor?: string | null;
   discordAvatarUrl: string | null;
   discordUsername: string | null;
   profileUrl: string;

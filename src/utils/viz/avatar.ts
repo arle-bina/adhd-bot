@@ -9,6 +9,7 @@
  */
 
 import { loadImage, type Image, type CanvasRenderingContext2D } from "canvas";
+import { drawAvatarBorder } from "./avatarBorder.js";
 import { font } from "./fonts.js";
 import { INK, alpha } from "./theme.js";
 
@@ -66,6 +67,8 @@ export function drawAvatar(
   r: number,
   fallbackName: string,
   accent: string,
+  borderKey?: string | null,
+  tintColor?: string | null,
 ): void {
   ctx.save();
   ctx.beginPath();
@@ -90,10 +93,5 @@ export function drawAvatar(
   }
   ctx.restore();
 
-  // Party-coloured ring, so the avatar carries identity even as a placeholder
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 1.5, 0, Math.PI * 2);
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 3;
-  ctx.stroke();
+  drawAvatarBorder(ctx, cx, cy, r, accent, borderKey, tintColor);
 }

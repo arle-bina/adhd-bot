@@ -140,6 +140,8 @@ async function buildProfileCard(
     accent: char.partyColor,
     badges: badges.map((b) => ({ label: b.label, color: b.color })),
     avatarUrl: safeEmbedUrl(char.avatarUrl) ?? safeEmbedUrl(char.discordAvatarUrl),
+    borderKey: char.borderKey ?? null,
+    tintColor: char.tintColor ?? null,
     banner: activeElection,
     economic: char.policies?.economic ?? null,
     social: char.policies?.social ?? null,
