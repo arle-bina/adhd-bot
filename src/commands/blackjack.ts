@@ -139,8 +139,10 @@ function buildTableEmbed(params: {
     .setFooter(blackjackFooter(params.displayCurrency, params.nativeCc, params.rates, params.footerNote));
 }
 
-function buildResultEmbed(params: {
+export function buildResultEmbed(params: {
   characterName: string;
+  /** Whole stake in the player's own currency. */
+  wager: number;
   wagerDisplay: string;
   playerCards: Card[];
   dealerCards: Card[];
@@ -166,7 +168,8 @@ function buildResultEmbed(params: {
   const sym = symbolFor(params.displayCurrency);
 
   // Convert all monetary values to display currency
-  const prevConverted = cvt(previousCash);
+  // The stake left the wallet when the hand was dealt, so the balance before the hand includes it.
+  const prevConverted = cvt(previousCash + params.wager);
   const newConverted = cvt(newCash);
   const net = newConverted - prevConverted;
   const netLabel =
@@ -331,6 +334,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     }
     const embed = buildResultEmbed({
       characterName,
+      wager,
       wagerDisplay,
       playerCards: player,
       dealerCards: dealer,

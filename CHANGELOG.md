@@ -6,6 +6,11 @@ All notable changes to the AHD Discord Bot are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- Blackjack results count the stake. "LC before" is the balance before the bet, a loss shows what was lost, a push shows no change, and a win shows only the winnings.
+- `/marketshare` names a leader on the first page only. Later pages used to call their first row the leader.
+
 ### Added
 
 - `/keir` staff desk: `doctor`, `status`, `waiting` and `why` tell moderators, junior devs and devs why Keir is stuck and who he is waiting on; `nudge`, `release`, `pause` and `resume` are for junior devs and devs; `model`, `on` and `off` are for devs. The bot forwards the command with the caller's role ids to the Keir desk on the ops box, which decides what each role may run and answers in plain text. Replies are private unless `share:true` is set, and refusals and errors are always private. Uses the ops credential the bot already has (`ASK_SECRET`); no new token, application or permission. Run `npm run register` once after deploy. Logic in `src/utils/keirDesk.ts`, Vitest coverage in `tests/commands/keir.test.ts`.
