@@ -150,7 +150,7 @@ interface MarketShareReply {
   files: AttachmentBuilder[];
 }
 
-function buildReply(result: MarketShareResponse, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
+export function buildReply(result: MarketShareResponse, targetCurrency: string, rates: Record<string, number>): MarketShareReply {
   const scopeLabel = buildScopeLabel(result);
   const title = `${result.sectorLabel} — ${scopeLabel}`;
 
@@ -189,7 +189,8 @@ function buildReply(result: MarketShareResponse, targetCurrency: string, rates: 
         links,
         subtext(
           meta(
-            `Leader ${leader.corporationName} ${leader.marketSharePercent.toFixed(2)}%`,
+            // Later pages start further down the ranking, so their first row is not the leader.
+            result.page === 1 ? `Leader ${leader.corporationName} ${leader.marketSharePercent.toFixed(2)}%` : null,
             `${result.companies.length} shown`,
             `Values ${targetCurrency}`,
           ),
